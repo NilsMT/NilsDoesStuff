@@ -142,7 +142,7 @@
         <h1>Traitement du signal — comprendre en voyant</h1>
         <p>
             Bouge les curseurs, regarde ce qui change, lis la case verte. Les
-            labos suivent les chapitres des slides (Partie I).
+            labos suivent les chapitres des slides (Partie I, puis Partie 2 plus bas).
         </p>
         <div class="big">
             <b>L'histoire du cours en 6 phrases</b><br />
@@ -1608,6 +1608,171 @@
                     info.innerHTML = `haut : signal bruité (gris clair) et signal filtré (bleu)<br>bas : spectre |ŝ(f)| (gris), gain du filtre ĥ(f) (orange pointillé, échelle ×2,2), spectre filtré (bleu)<br>énergie conservée : ${((100 * e1) / e0).toFixed(1)} %   — essaie passe-bas, fc=10 : les 2 pics (3 et 7 Hz) passent, le bruit au-dessus disparaît.`;
                 },
                 note: "Un filtre est une convolution s ↦ s⋆h, et sa TF est ŝ·ĥ : le gain ĥ(f) dit quelles fréquences passent. Passe-bas : garde les graves et lisse. Passe-haut : garde les détails. Passe-bande : garde une zone. Le gain « idéal » coupe net mais crée des oscillations dans le temps (son h est un sinus cardinal) ; le gain doux est plus propre.",
+            });
+
+            /* ============ PARTIE 2 ============ */
+            document.getElementById("app").append(
+                $("h1", { style: "margin-top:36px" }, "Partie 2 — du continu au numérique"),
+            );
+            /* ---- Ch.0 Shannon ---- */
+            section({
+                id: "shannon",
+                nav: "P2·0 Shannon",
+                title: "Ch.0 · Shannon : reconstruire depuis les échantillons",
+                intro: "On observe sₙ = s(nTₑ) et on reconstruit s(t) = Σ sₙ · sinc((t−nTₑ)π/Tₑ). Signal à bande limitée (2 sinusoïdes, f_max = 2,3 Hz) : il faut Fₑ ≥ 2·f_max = 4,6 Hz. En dessous, une fréquence est « repliée » (aliasing). La porte n’est pas à bande limitée : Shannon ne peut pas la reconstruire parfaitement.",
+                canvases: [280],
+                controls: [
+                    { id: "Fe", label: "Fₑ (Hz)", min: 1, max: 12, step: 0.1, val: 8 },
+                    { id: "sig", type: "select", label: "signal", opts: [["sin", "sin(2πt)+0,6 sin(2π·2,3t)"], ["porte", "porte 1 sur [1,3]"]] },
+                    { id: "ker", type: "select", label: "noyau", opts: [["sinc", "sinc (Shannon)"], ["gauss", "gaussienne (variante)"]] },
+                ],
+                update(V, [c], info) {
+                    const Fe = V.Fe, Te = 1 / Fe, isS = V.sig === "sin";
+                    const sig = isS ? (t) => Math.sin(TAU * t) + 0.6 * Math.sin(TAU * 2.3 * t) : (t) => (t >= 1 && t <= 3 ? 1 : 0);
+                    const ker = V.ker === "sinc" ? (u) => sinc((Math.PI * u) / Te) : (u) => Math.exp(-((u * Math.PI) ** 2) / (2 * Te * Te));
+                    const n0 = Math.ceil(-6 * Fe), n1 = Math.floor(10 * Fe), S = [];
+                    for (let n = n0; n <= n1; n++) S.push([n * Te, sig(n * Te)]);
+                    const rec = (t) => { let a = 0; for (const [x, y] of S) a += y * ker(t - x); return a; };
+                    plot(c, [0, 4, isS ? -2.2 : -0.5, isS ? 2.2 : 1.6], [
+                        { f: sig, color: "#94a3b8", lw: 4, n: 400 },
+                        { f: rec, color: "#60a5fa", n: 400 },
+                        { bars: S.filter(([x]) => x >= 0 && x <= 4), color: "#f97316" },
+                    ]);
+                    let m = "gris : signal s · bleu : reconstruction · orange : échantillons<br>";
+                    if (isS) {
+                        const fa = Math.abs(2.3 - Math.round(2.3 / Fe) * Fe);
+                        m += Fe >= 4.6 ? `Fₑ=${Fe} ≥ 4,6 → condition de Shannon respectée.` : `Fₑ=${Fe} < 4,6 → la composante 2,3 Hz apparaît à ${fa.toFixed(2)} Hz (repliement).`;
+                    } else m += "Pas à bande limitée (discontinuités) : ondulations près des bords, même avec Fₑ grand.";
+                    info.innerHTML = m;
+                },
+                note: "Shannon : bande limitée + Fₑ ≥ 2f_max (soit Tₑ ≤ 1/(2f_max)) ⇒ reconstruction exacte. Preuve : on périodise ŝ (période Fₑ) et on la développe en série de Fourier. La formule est une sorte de convolution des sₙ avec le noyau sinc ; une gaussienne donne une variante moins exacte mais moins sensible au bruit.",
+            });
+            /* ---- Ch.1 TFTD / périodisation ---- */
+            section({
+                id: "peigne",
+                nav: "P2·1 TFTD",
+                title: "Ch.1 · Échantillonner = périodiser le spectre",
+                intro: "Échantillonner s revient à multiplier par un peigne de Dirac ; côté fréquences, ŝ est <b>répété avec période Fₑ</b> : ŝₑ(f) = Fₑ Σₙ ŝ(f − nFₑ) (formule de Poisson). Ici ŝ est un triangle de demi-largeur f_max. Quand les copies se chevauchent : aliasing.",
+                canvases: [240],
+                controls: [
+                    { id: "fm", label: "f_max", min: 0.5, max: 6, step: 0.1, val: 2 },
+                    { id: "Fe", label: "Fₑ", min: 2, max: 16, step: 0.1, val: 8 },
+                ],
+                update(V, [c], info) {
+                    const { fm, Fe } = V, tri = (f) => Math.max(0, 1 - Math.abs(f) / fm), ns = [-3, -2, -1, 0, 1, 2, 3];
+                    const copies = ns.map((n) => ({ f: (f) => tri(f - n * Fe), color: "#475569", lw: 1.5, n: 600 }));
+                    plot(c, [-12, 12, 0, 2.3], [
+                        ...copies,
+                        { f: (f) => ns.reduce((a, n) => a + tri(f - n * Fe), 0), color: "#60a5fa", lw: 3, n: 600 },
+                        { vline: Fe / 2, color: "#f97316", dash: [5, 4], lw: 1.5 },
+                        { vline: -Fe / 2, color: "#f97316", dash: [5, 4], lw: 1.5 },
+                    ]);
+                    info.innerHTML = `gris : copies de ŝ décalées de n·Fₑ · bleu : somme (TF du signal échantillonné) · orange : ±Fₑ/2<br>` + (Fe >= 2 * fm ? `Fₑ=${Fe} ≥ 2f_max=${(2 * fm).toFixed(1)} : pas de recouvrement, on peut isoler ŝ.` : `Fₑ=${Fe} < 2f_max=${(2 * fm).toFixed(1)} : recouvrement, ŝ est perdu.`);
+                },
+                note: "TFTD : S(f) = Σ sₙ e^{−2iπnf}, périodique de période 1 (f en cycles/échantillon, f=f_analogique·Tₑ). Échantillonner ⇔ périodiser la TF. Elle s’inverse par sₙ = ∫_{−1/2}^{1/2} S(f) e^{2iπnf} df.",
+            });
+            /* ---- Ch.2 TFD ---- */
+            section({
+                id: "tfd",
+                nav: "P2·2 TFD",
+                title: "Ch.2 · TFD : fuites spectrales (ripples)",
+                intro: "ŝₖ = Σₙ sₙ e^{−2iπnk/N}, pour k = 0…N−1. On observe un sinus de f₀ « cycles par fenêtre ». Si f₀ est entier, la fenêtre contient un nombre entier de périodes : un seul pic. Sinon, la troncature (multiplication par une porte) étale le spectre : c’est l’erreur (i) du cours.",
+                canvases: [140, 200],
+                controls: [
+                    { id: "f0", label: "f₀", min: 1, max: 12, step: 0.1, val: 5.5 },
+                    { id: "N", type: "select", label: "N", opts: [["32", "32"], ["64", "64"], ["128", "128"]], val: "64" },
+                    { id: "han", type: "check", label: "fenêtre de Hann" },
+                ],
+                update(V, [c1, c2], info) {
+                    const N = +V.N, s = [], w = [];
+                    let W = 0;
+                    for (let n = 0; n < N; n++) {
+                        const wn = V.han ? 0.5 - 0.5 * Math.cos((TAU * n) / N) : 1;
+                        w.push(wn); W += wn; s.push(wn * Math.sin((TAU * V.f0 * n) / N));
+                    }
+                    plot(c1, [0, N, -1.2, 1.2], [{ bars: s.map((y, n) => [n, y]), color: "#f97316", r: 2.5 }]);
+                    const sp = [];
+                    for (let k = 0; k <= N / 2; k++) {
+                        let re = 0, im = 0;
+                        for (let n = 0; n < N; n++) { re += s[n] * Math.cos((TAU * n * k) / N); im -= s[n] * Math.sin((TAU * n * k) / N); }
+                        sp.push([k, (2 * Math.hypot(re, im)) / W]);
+                    }
+                    plot(c2, [-0.5, N / 2 + 0.5, 0, 1.1], [{ bars: sp, color: "#60a5fa", r: 3 }, { vline: V.f0, color: "#94a3b8", dash: [4, 4], lw: 1 }]);
+                    info.innerHTML = `haut : les N échantillons · bas : |ŝₖ| normalisé (k = indice de fréquence), pointillé = f₀<br>` + (Number.isInteger(+V.f0.toFixed(6)) ? "f₀ entier : un seul pic (valeur 1)." : "f₀ non entier : le pic s’étale sur les k voisins. Essaie la fenêtre de Hann : moins de fuites loin du pic.");
+                },
+                note: "TFD : N échantillons ↦ N coefficients (TFD = TFTD évaluée en f = k/N). ITFD : sₙ = (1/N) Σ ŝₖ e^{2iπnk/N} (attention au 1/N). Tronquer = multiplier par une porte ⇒ convoluer ŝ par un sinc (ripples) ; sous-échantillonner ⇒ aliasing.",
+            });
+            /* ---- Ch.3 FFT ---- */
+            section({
+                id: "fft",
+                nav: "P2·3 FFT",
+                title: "Ch.3 · FFT : N² contre N·log₂N",
+                intro: "Idée-clé : séparer les indices pairs et impairs. Avec w = e^{−2iπ/N}, ŝₖ = Ŝ_pair(k) + wᵏ·Ŝ_impair(k), et wᵏ⁺ᴺ/² = −wᵏ : deux TFD de taille N/2 donnent les N coefficients. On recommence jusqu’à p = log₂N étapes.",
+                canvases: [220],
+                controls: [{ id: "p", label: "p (N = 2ᵖ)", min: 1, max: 14, step: 1, val: 10 }],
+                update(V, [c], info) {
+                    const fft = (re, im) => {
+                        const n = re.length;
+                        if (n === 1) return [re, im];
+                        const h = n / 2, e = [[], []], o = [[], []];
+                        for (let i = 0; i < h; i++) { e[0].push(re[2 * i]); e[1].push(im[2 * i]); o[0].push(re[2 * i + 1]); o[1].push(im[2 * i + 1]); }
+                        const [Er, Ei] = fft(...e), [Or, Oi] = fft(...o), R = new Array(n), I = new Array(n);
+                        for (let k = 0; k < h; k++) {
+                            const a = (-TAU * k) / n, cs = Math.cos(a), sn = Math.sin(a), tr = cs * Or[k] - sn * Oi[k], ti = cs * Oi[k] + sn * Or[k];
+                            R[k] = Er[k] + tr; I[k] = Ei[k] + ti; R[k + h] = Er[k] - tr; I[k + h] = Ei[k] - ti;
+                        }
+                        return [R, I];
+                    };
+                    const p = V.p, N = 2 ** p, r = rng(7);
+                    const re = Array.from({ length: N }, () => r() - 0.5), im = new Array(N).fill(0);
+                    let t0 = performance.now();
+                    const [Fr, Fi] = fft(re, im);
+                    const tF = performance.now() - t0;
+                    let tN = "—", err = 0;
+                    if (N <= 2048) {
+                        t0 = performance.now();
+                        for (let k = 0; k < N; k += 1) {
+                            let a = 0, b = 0;
+                            for (let n = 0; n < N; n++) { const q = (-TAU * n * k) / N; a += re[n] * Math.cos(q); b += re[n] * Math.sin(q); }
+                            err = Math.max(err, Math.abs(a - Fr[k]), Math.abs(b - Fi[k]));
+                        }
+                        tN = (performance.now() - t0).toFixed(1) + " ms";
+                    }
+                    const L = (q) => Math.log10(q), ps = Array.from({ length: 14 }, (_, i) => i + 1);
+                    plot(c, [1, 14, 0, 9], [
+                        { pts: ps.map((q) => [q, L(4 ** q)]), color: "#f97316", lw: 3 },
+                        { pts: ps.map((q) => [q, L(q * 2 ** q)]), color: "#60a5fa", lw: 3 },
+                        { dot: [p, L(N * N)], color: "#f97316", r: 6 },
+                        { dot: [p, L(N * p)], color: "#60a5fa", r: 6 },
+                    ]);
+                    info.innerHTML = `courbes en log₁₀ : orange N² (naïf), bleu N·log₂N (FFT)<br>N = ${N} : N² = ${(N * N).toExponential(2)} · N·log₂N = ${(N * p).toExponential(2)} · gain ≈ ×${((N * N) / (N * p)).toFixed(0)}<br>temps mesuré : FFT ${tF.toFixed(1)} ms · naïf ${tN}` + (N <= 2048 ? ` · écart max FFT vs naïf = ${err.toExponential(1)}` : "");
+                },
+                note: "FFT = même résultat que la TFD, mais en ∼N·log₂N opérations au lieu de N². Il faut N = 2ᵖ (sinon on complète par des 0 : zero padding). Pour l’inverse : ITF(ζ) = conj(TF(conj ζ)) (à la normalisation 1/N près), donc la même FFT sert dans les deux sens.",
+            });
+            /* ---- Ch.5-6 Z / RII ---- */
+            section({
+                id: "rii",
+                nav: "P2·4 RII/Z",
+                title: "Ch.5-6 · Filtre RII : récurrence, pôle et stabilité",
+                intro: "Filtre RII d’ordre 1 : yₖ = sₖ + λ·yₖ₋₁. Sa TZ est H(z) = 1/(1−λz⁻¹) = z/(z−λ) : un seul pôle, z = λ. Sa réponse impulsionnelle est hₙ = λⁿ (infinie), mais le calcul ne coûte qu’1 opération par échantillon grâce à la récurrence.",
+                canvases: [200, 150],
+                controls: [
+                    { id: "lam", label: "λ", min: -1.1, max: 1.1, step: 0.01, val: 0.8 },
+                    { id: "in", type: "select", label: "entrée", opts: [["imp", "impulsion δ"], ["ech", "échelon (1 pour n≥0)"], ["sin", "sinus rapide"]] },
+                ],
+                update(V, [c1, c2], info) {
+                    const K = 50, l = V.lam, s = [], y = [];
+                    for (let k = 0; k < K; k++) {
+                        s.push(V.in === "imp" ? +(k === 0) : V.in === "ech" ? 1 : Math.sin(2.5 * k));
+                        y.push(s[k] + l * (k ? y[k - 1] : 0));
+                    }
+                    const m = Math.min(Math.max(...y.map(Math.abs), 1), 15) * 1.1;
+                    plot(c1, [0, K, -m, m], [{ bars: s.map((v, k) => [k, v]), color: "#94a3b8", r: 2.5 }, { bars: y.map((v, k) => [k, Math.max(-m, Math.min(m, v))]), color: "#60a5fa", r: 2.5 }]);
+                    const g = (f) => 1 / Math.hypot(1 - l * Math.cos(TAU * f), l * Math.sin(TAU * f));
+                    plot(c2, [0, 0.5, 0, Math.min(10, Math.max(2, ...[0, 0.1, 0.25, 0.5].map(g)) * 1.1)], [{ f: g, color: "#34d399", n: 300 }]);
+                    info.innerHTML = `haut : entrée sₖ (gris) et sortie yₖ (bleu, tronquée à ±${m.toFixed(0)}) · bas : gain |H(e^{2iπf})|, f ∈ [0 ; 0,5]<br>pôle z = λ = ${l} → |λ| ${Math.abs(l) < 1 ? "< 1 : filtre <b>stable</b>" : "≥ 1 : filtre <b>instable</b> (la sortie explose / ne s’éteint pas)"}`;
+                },
+                note: "TZ : TZ(s)(z) = Σ sₙ z⁻ⁿ (exemples à savoir refaire : δ → 1 ; échelon → z/(z−1), |z|>1 ; λⁿ → z/(z−λ), |z|>|λ|). Si TZ(h) = P(z⁻¹)/Q(z⁻¹) est rationnelle, yₖ = (1/b₀)(Σ aₙ sₖ₋ₙ − Σ bₙ yₖ₋ₙ). Stable (entrée bornée ⇒ sortie bornée) ⇔ tous les pôles sont de module < 1. Le gain, lui, s’obtient en évaluant H sur le cercle unité z = e^{2iπf}.",
             });
         </script>
     </body>
